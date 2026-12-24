@@ -1,7 +1,6 @@
 <!DOCTYPE html>
 <html lang="zh-Hant-TW"><head><meta charset="utf-8">
-<title>LINE 記帳預覽</title>
-<meta name="claude:search" content="手機版記帳系統的可操作預覽，使用範例資料。可依日期記帳、管理銀行、信用卡、證券與外幣帳戶、上傳圖片、輸入信用卡繳款、設定分期、預計收支與分類預算，並查看未來餘額預估與月報。墨綠主卡、白色圓角面板、彩色分類圖示與底部分頁，類似手機記帳 App。">
+<title>記帳</title>
 <meta name="theme-color" content="#f4f4f1" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0d1413" media="(prefers-color-scheme: dark)">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="記帳"><meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -91,6 +90,7 @@ input[type=file]:focus-visible+*{outline:2px solid var(--ac)}
 <div class="app" id="app"></div><nav id="nav" aria-label="主選單"></nav>
 <dialog id="dlg" aria-labelledby="dt"></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
+<script src="config.js"></script>
 <script>
 {
 /* ---------- 工具 ---------- */
@@ -114,9 +114,29 @@ const KIND={bank:'銀行',credit:'信用卡',sec:'證券戶',fx:'外幣帳戶',c
 const IC={food:'M6 3v7a2 2 0 0 0 4 0V3M8 12v9M17 21v-8M17 13c-2 0-3-2-3-5s1-5 3-5z',bus:'M5 5h14v12H5zM5 12h14M8 17v2M16 17v2M8 14.5h.01M16 14.5h.01',bag:'M5 8h14l1 12H4zM9 10V7a3 3 0 0 1 6 0v3',home:'M4 11l8-7 8 7v9H4zM10 20v-6h4v6',play:'M4 6h16v12H4zM10 9l5 3-5 3z',med:'M4 8h16v11H4zM9 8V5h6v3M12 11v5M9.5 13.5h5',book:'M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2zM5 18a2 2 0 0 1 2-2h12',more:'M6 12h.01M12 12h.01M18 12h.01',fee:'M7 17L17 7M7.5 8.5h.01M16.5 15.5h.01',pay:'M4 7h16v11H4zM12 15a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5',gift:'M4 9h16v4H4zM6 13v7h12v-7M12 9v11M12 9c-5 0-5-5-2-5 2 0 2 5 2 5s0-5 2-5c3 0 3 5-2 5',up:'M4 17l5-6 4 3 7-8M15 6h5v5',swap:'M4 8h14l-3-3M20 16H6l3 3',cal:'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',wal:'M4 7h15v12H4zM4 7l11-3v3M15 13h.01',bell:'M6 17V11a6 6 0 0 1 12 0v6l1.5 1h-15zM10 21h4',pie:'M12 4a8 8 0 1 0 8 8h-8zM15 3.5A8 8 0 0 1 20.500 9H15z',plus:'M12 5v14M5 12h14',find:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l5 5',set:'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',x:'M6 6l12 12M18 6L6 18',l:'M15 5l-7 7 7 7',r:'M9 5l7 7-7 7',cam:'M4 8h4l2-3h4l2 3h4v11H4zM12 16.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7z',clip:'M8 12l6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l7-7'};
 const ic=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[n]||IC.more}"/></svg>`;
 
-/* ---------- 資料層：日後改接 API 時替換這裡 ---------- */
+/* ---------- 資料層：有 apiUrl 時存到雲端（Google 雲端硬碟），沒有時是預覽模式，存在這個瀏覽器 ---------- */
 const KEY='ledger-preview-1';let S;
-const store={load(){try{return JSON.parse(localStorage.getItem(KEY))}catch{return null}},save(){try{localStorage.setItem(KEY,JSON.stringify(S));return true}catch{return false}}};
+const CFG=window.LEDGER_CONFIG||{},API=CFG.apiUrl||'',SKEY='ledger:session';
+const store={load(){if(API)return null;try{return JSON.parse(localStorage.getItem(KEY))}catch{return null}},save(){if(API){Cloud.save();return true}try{localStorage.setItem(KEY,JSON.stringify(S));return true}catch{return false}}};
+/* 雲端：帳務內容不存在這台裝置，只存登入憑證。整本帳一起存，靠 rev 防止兩台裝置互相覆蓋 */
+const Cloud={rev:0,busy:0,dirty:0,fail:0,
+ sess:(()=>{try{return JSON.parse(localStorage.getItem(SKEY))}catch{return null}})(),
+ has(){const s=this.sess;return!!(s&&s.token&&s.exp>Date.now()+6e4)},
+ keep(s){this.sess=s||null;try{s?localStorage.setItem(SKEY,JSON.stringify(s)):localStorage.removeItem(SKEY)}catch{}},
+ async call(action,p={}){const au=this.has()?{session:this.sess.token}:{idToken:(liffOk&&liff.getIDToken())||''};let r;
+  try{r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,...au,...p})})}catch{throw Object.assign(new Error('連線失敗，請確認網路'),{status:0})}
+  if(!r.ok)throw Object.assign(new Error('連線失敗（'+r.status+'）'),{status:r.status});
+  const d=await r.json();if(!d.ok){if(d.status===401&&au.session)this.keep(null);throw Object.assign(new Error(d.error||'未知錯誤'),{status:d.status})}
+  if(d.session)this.keep(d.session);return d},
+ save(){this.dirty=1;if(!this.busy)this.flush()},
+ async flush(){this.busy=1;while(this.dirty){this.dirty=0;try{const r=await this.call('save',{baseRev:this.rev,data:S});this.rev=r.rev;this.fail=0}catch(e){
+  if(e.status===409){try{await this.reload('帳本已在其他裝置更新，已載入最新內容，剛才的修改請再輸入一次')}catch(x){this.fail=1;toast('無法載入最新帳本：'+x.message)}}
+  else if(e.status===401){this.busy=0;this.fail=1;gate('login','登入已過期，請重新登入');return}
+  else{this.fail=1;toast('還沒存到雲端：'+e.message+'。之後會自動重試')}break}}this.busy=0},
+ async reload(m){const r=await this.call('get');S=r.data;this.rev=r.rev;this.fail=0;ui.stack=[];render();toast(m)}};
+let liffOk=false;
+const initLiff=async()=>{if(liffOk)return;if(!window.liff)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://static.line-scdn.net/liff/edge/2/sdk.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});await liff.init({liffId:CFG.liffId});liffOk=true};
+const gate=(k,m='')=>{$('nav').hidden=true;if($('dlg').open)$('dlg').close();$('app').innerHTML=`<main style="padding-top:calc(env(safe-area-inset-top,0px) + 64px);text-align:center"><img src="icon-180.png" alt="" width="88" height="88" style="border-radius:22px"><h1 style="margin:18px 0 10px">記帳</h1>${k==='load'?'<p class="mut">載入中…</p>':k==='login'?`${m?`<p class="err">${esc(m)}</p>`:''}<p class="mut" style="margin-bottom:22px">用 LINE 登入後，LINE 和 iPhone 桌面看到的是同一本帳。</p><button class="btn" data-a="login">用 LINE 登入</button><p class="mut" style="margin-top:20px;font-size:14px">帳本存在管理員的 Google 雲端硬碟，管理員看得到內容。</p>`:`<p class="err" style="text-align:left;word-break:break-all">${esc(m)}</p><button class="btn" data-a="retry">重新整理</button>`}</main>`};
 const acc=i=>S.acc.find(a=>a.id===i),cat=i=>S.cat.find(c=>c.id===i),plan=i=>S.plan.find(p=>p.id===i),live=()=>S.acc.filter(a=>a.on);
 
 /* ---------- 帳務規則 ---------- */
@@ -205,7 +225,7 @@ day(){const T=today(),y=+ui.ym.slice(0,4),m=+ui.ym.slice(5),n=new Date(Date.UTC(
  `<main><div class="pn cb"><div class="hd"><h2>${md(ui.date)}（${wk(ui.date)}）${ui.date===T?'今天':''}</h2><span>${ui.date!==T?'<button class="lk" data-a="date" data-v="today">今天</button> ':''}<button class="lk" data-a="full" aria-expanded="${!!ui.full}">${ui.full?'收合':'整月'}</button></span></div>${ui.full?`<div class="cal">${[...'日一二三四五六'].map(x=>`<i>${x}</i>`).join('')}${'<i></i>'.repeat(b)}${days}</div>`:`<div class="cal wkv" id="wkv">${days}</div>`}</div>
  ${d?`<button class="due" data-a="tab" data-v="due">${th(d.a)}<span class="g"><b>${esc(d.a.name)} ${left(d.s.days)}</b><span>待繳 ${money(d.s.left)}</span></span>${ic('r')}</button>`:''}
  ${isF?`<section><div class="hd"><h2>當日預計</h2><span class="mut">日期到了會自動入帳</span></div><div class="pn">${pd.map(plRow).join('')+pi.map(t=>txRow(t)).join('')||'<p style="padding:26px 0;text-align:center" class="mut">這天沒有預計收支</p>'}</div><div class="bs"><button class="btn b2" style="background:var(--cd)" data-a="newSch" data-v="${ui.date}">新增預計到 ${md(ui.date)}</button></div></section>`:`<section><div class="hd"><h2>當日帳目</h2><span class="mut">支出 ${money(q(LT,'expense'))}　收入 ${money(q(LT,'income'))}</span></div><div class="pn">${L.map(t=>txRow(t)).join('')||'<p style="padding:26px 0;text-align:center" class="mut">這天沒有帳目</p>'}</div><div class="bs"><button class="btn b2" style="background:var(--cd)" data-a="add">記一筆到 ${md(ui.date)}</button></div></section>`}
- <p class="mut" style="text-align:center">目前為範例資料，日曆數字為台幣支出，灰色為預計</p></main>`},
+ <p class="mut" style="text-align:center">${API?'':'目前為範例資料，'}日曆數字為台幣支出，灰色為預計</p></main>`},
 acc(){const L=live(),cs=[...new Set(L.map(a=>a.cur))],sum=c=>L.filter(a=>a.cur===c).reduce((s,a)=>s+bal(a),0),fu=L.filter(a=>a.kind==='credit').reduce((s,a)=>s+future(a),0);
  return head('帳戶',`<div class="hero"><p>台幣淨資產</p><p class="big">${big(sum('TWD'))}</p><div class="kv">${cs.filter(c=>c!=='TWD').map(c=>`<span>${c} <b>${money(sum(c),c)}</b></span>`).join('')}</div>${fu?`<p style="margin-top:12px;font-size:14px;opacity:.85">尚有未到期分期 ${money(fu)}，未計入淨資產</p>`:''}</div>`)+
  `<main>${Object.keys(KIND).map(k=>[k,L.filter(a=>a.kind===k)]).filter(x=>x[1].length).map(([k,l])=>`<section><h2>${KIND[k]}</h2><div class="pn">${l.map(a=>`<button class="row" data-a="open" data-k="accView" data-id="${a.id}">${th(a)}<span class="g"><b>${esc(a.name)}</b><span class="mut">${k==='credit'?`可用 ${money(a.limit+bal(a)-future(a),a.cur)}`:a.cur}</span></span><span class="a ${bal(a)<0?'red':''}">${money(bal(a),a.cur)}</span></button>`).join('')}</div></section>`).join('')}<button class="btn" data-a="newAcc">新增帳戶</button></main>`},
@@ -249,9 +269,9 @@ fix(){const a=acc(D().id),s=stmt(a);return['校正帳單金額',`<p style="margi
 plan(){const p=plan(D().id),a=acc(p.acc),R=S.tx.filter(t=>t.plan===p.id&&t.no),g=[...new Set(R.map(t=>t.no))].sort((x,y)=>x-y).map(n=>{const r=R.filter(t=>t.no===n);return{n,d:r[0].date,v:r.reduce((s,t)=>s+Math.abs(t.amt),0)}}),C=stmt(a).C,fu=g.some(x=>x.d>today());
  return[p.name+' 分期',`<div class="ln"><span>${esc(a.name)}</span><span>${p.kind==='bill'?'帳單分期':'消費分期'}</span></div><div class="ln"><span>本金</span><b>${money(p.total,a.cur)}</b></div><div class="ln"><span>含手續費與利息</span><b>${money(g.reduce((s,x)=>s+x.v,0),a.cur)}</b></div><div style="height:14px"></div>${g.map(x=>`<div class="row"><span class="g"><b>第 ${x.n} 期</b></span><span class="mut">${x.d} ${x.d<=today()?'已入帳':'未到期'}</span><span class="a" style="min-width:86px">${money(x.v,a.cur)}</span></div>`).join('')}<div style="height:16px"></div>${fu?danger('early','提前結清','剩餘本金會在今天一次入帳，未到期的利息會取消。確定結清？'):''}${g[0]?.d>C?danger('delPlan','取消整筆分期',p.kind==='bill'?'金額會恢復為未繳帳單。確定取消？':'這筆消費與所有期數都會刪除。確定取消？'):'<p class="mut">已有期數列入結帳後的帳單，因此不能取消整筆分期。</p>'}`]},
 search(){return['搜尋帳目',f('備註、分類或帳戶',inp('q','type="search" autocomplete="off"'))+'<div id="pv"></div>']},
-more(){return['設定',`<div class="pn"><button type="button" class="row" data-a="open" data-k="cats"><span class="ic">${ic('bag')}</span><span class="g"><b>分類管理</b><span class="mut">新增、改名、上傳圖示</span></span>${ic('r')}</button><button type="button" class="row" data-a="open" data-k="users"><span class="ic">${ic('book')}</span><span class="g"><b>使用者核准</b><span class="mut">只有管理員看得到</span></span>${ic('r')}</button><button type="button" class="row" data-a="open" data-k="line"><span class="ic">${ic('bell')}</span><span class="g"><b>LINE 提醒預覽</b><span class="mut">看看到期通知的樣子</span></span>${ic('r')}</button><button type="button" class="row" data-a="open" data-k="home"><span class="ic">${ic('home')}</span><span class="g"><b>加到 iPhone 桌面</b><span class="mut">點一下圖示就能記帳</span></span>${ic('r')}</button><button type="button" class="row" data-a="open" data-k="auth"><span class="ic">${ic('set')}</span><span class="g"><b>登入與裝置</b><span class="mut">桌面登入代碼、登出</span></span>${ic('r')}</button></div><div style="height:24px"></div><p class="mut">這是預覽版。資料只存在這個瀏覽器，尚未連接 LINE 與 Google Sheet。</p><div style="height:12px"></div>${danger('reset','恢復範例資料','你輸入的內容會全部清除。確定恢復？')}${danger('clear','清空，從零開始試用','所有帳戶與帳目都會清除，只保留分類。確定清空？')}`]},
-home(){return['加到 iPhone 桌面',`<div class="pn">${['用 Safari 開啟記帳網頁','點「分享」按鈕，選「加入主畫面」','從桌面開啟，用 LINE 登入一次'].map((x,i)=>`<div class="row"><span class="ic"><b>${i+1}</b></span><span class="g"><b>${x}</b></span></div>`).join('')}</div><p class="mut" style="margin:14px 4px">如果目前在 LINE 裡，請先用右上角選單改以 Safari 開啟。正式網站上線後才適合加入桌面，目前是預覽版。</p>`]},
-auth(){return['登入與裝置',`<div class="box" style="text-align:center"><p class="mut">桌面登入代碼（示意）</p><p class="big" style="letter-spacing:.06em">K7MP-4XQ9</p><p class="mut">在 LINE 裡取得，5 分鐘內到桌面版輸入，只能用一次。請勿提供給其他人。</p></div><p style="margin:0 4px 16px">登入後維持 30 天，有使用就自動延長。</p><button type="button" class="btn b2" data-a="demo">登出這台裝置</button><button type="button" class="btn bd" data-a="demo">登出所有裝置</button>`]},
+more(){return['設定',`<div class="pn"><button type="button" class="row" data-a="open" data-k="cats"><span class="ic">${ic('bag')}</span><span class="g"><b>分類管理</b><span class="mut">新增、改名、上傳圖示</span></span>${ic('r')}</button>${API?'':`<button type="button" class="row" data-a="open" data-k="users"><span class="ic">${ic('book')}</span><span class="g"><b>使用者核准</b><span class="mut">只有管理員看得到</span></span>${ic('r')}</button>`}<button type="button" class="row" data-a="open" data-k="line"><span class="ic">${ic('bell')}</span><span class="g"><b>LINE 提醒預覽</b><span class="mut">看看到期通知的樣子</span></span>${ic('r')}</button><button type="button" class="row" data-a="open" data-k="home"><span class="ic">${ic('home')}</span><span class="g"><b>加到 iPhone 桌面</b><span class="mut">點一下圖示就能記帳</span></span>${ic('r')}</button><button type="button" class="row" data-a="open" data-k="auth"><span class="ic">${ic('set')}</span><span class="g"><b>登入與裝置</b><span class="mut">${API?'登出這台或所有裝置':'桌面登入代碼、登出'}</span></span>${ic('r')}</button></div><div style="height:24px"></div>${API?'<p class="mut">帳本存在 Google 雲端硬碟，LINE 和 iPhone 桌面共用同一本。雲端硬碟裡另有一份「帳本」試算表可以查看或下載成 Excel，改試算表不會影響這裡。</p>':`<p class="mut">這是預覽版。資料只存在這個瀏覽器，尚未連接 LINE 與 Google Sheet。</p><div style="height:12px"></div>${danger('reset','恢復範例資料','你輸入的內容會全部清除。確定恢復？')}${danger('clear','清空，從零開始試用','所有帳戶與帳目都會清除，只保留分類。確定清空？')}`}`]},
+home(){return['加到 iPhone 桌面',`<div class="pn">${['用 Safari 開啟記帳網頁','點「分享」按鈕，選「加入主畫面」','從桌面開啟，用 LINE 登入一次'].map((x,i)=>`<div class="row"><span class="ic"><b>${i+1}</b></span><span class="g"><b>${x}</b></span></div>`).join('')}</div><p class="mut" style="margin:14px 4px">如果目前在 LINE 裡，請先用右上角選單改以 Safari 開啟。${API?'桌面和 LINE 的登入是分開的，第一次從桌面開啟要再用 LINE 登入一次。':'正式網站上線後才適合加入桌面，目前是預覽版。'}</p>`]},
+auth(){return['登入與裝置',API?`<p style="margin:0 4px 16px">用 LINE 登入，維持 30 天，有使用就自動延長。LINE 裡和 iPhone 桌面要各登入一次。</p><button type="button" class="btn b2" data-a="logout">登出這台裝置</button><button type="button" class="btn bd" data-a="logoutAll">登出所有裝置</button>`:`<div class="box" style="text-align:center"><p class="mut">桌面登入代碼（示意）</p><p class="big" style="letter-spacing:.06em">K7MP-4XQ9</p><p class="mut">在 LINE 裡取得，5 分鐘內到桌面版輸入，只能用一次。請勿提供給其他人。</p></div><p style="margin:0 4px 16px">登入後維持 30 天，有使用就自動延長。</p><button type="button" class="btn b2" data-a="demo">登出這台裝置</button><button type="button" class="btn bd" data-a="demo">登出所有裝置</button>`]},
 cats(){return['分類管理',['expense','income'].map(k=>`<section><div class="hd"><h2>${k==='expense'?'支出':'收入'}</h2><button type="button" class="lk" data-a="cat" data-t="${k}">新增</button></div><div class="pn">${S.cat.filter(c=>c.type===k).map(c=>`<button type="button" class="row" data-a="cat" data-id="${c.id}">${cIc(c)}<span class="g"><b>${esc(c.name)}</b></span><span class="mut">${c.on?'':'已停用'}</span></button>`).join('')}</div></section>`).join('')]},
 cat(){return[D().id?'編輯分類':'新增分類',f('名稱',inp('name','maxlength="20"'))+imgPick('分類圖示','cat')+(D().id&&D().id!=='fee'?`<button type="button" class="btn b2" data-a="catOn">${D().on?'停用分類':'重新啟用'}</button>`:''),'儲存分類']},
 users(){return['使用者核准',`<p class="mut">核准後，系統會為對方建立專屬的 Google Sheet。此頁為示意。</p><div class="pn" style="margin-top:14px">${S.users.map(u=>`<div class="row"><span class="ic">${esc([...u.name][0])}</span><span class="g"><b>${esc(u.name)}</b><span class="mut">${{ok:'使用中，已有專屬 Sheet',wait:'等待核准',off:'已停用'}[u.st]}</span></span>${u.id==='u1'?'':`<button type="button" class="lk" data-a="user" data-id="${u.id}">${u.st==='ok'?'停用':u.st==='wait'?'核准':'恢復'}</button>`}</div>`).join('')}</div>`]},
@@ -325,6 +345,11 @@ cat(d){open('cat',d.id?{...cat(d.id)}:{type:d.t,name:'',ic:'more'})},catOn(){con
 user(d){commit('已更新使用者',()=>{const u=S.users.find(u=>u.id===d.id);u.st=u.st==='ok'?'off':'ok'},0)},
 reset(){commit('已恢復範例資料',()=>{seed();runSch()})},clear(){commit('已清空',()=>{S.acc=[];S.tx=[];S.plan=[];S.sch=[];S.bud={}})},
 demo(){ui.stack=[];render();toast('預覽版沒有登入，正式版才會登出')},undo(){S=JSON.parse(prev);store.save();$('toast').hidden=true;render()}};
+Object.assign(A,{
+login:async()=>{try{await initLiff()}catch{return gate('err','LINE 登入元件載入失敗，請確認網路後重試')}Cloud.fail=0;if(liff.isLoggedIn())liff.logout();liff.login({redirectUri:location.href})},
+retry(){location.reload()},
+logout(){if(Cloud.busy||Cloud.fail)return toast('還有修改沒存到雲端，請連上網路稍候再登出');Cloud.keep(null);S=null;ui.stack=[];try{if(liffOk&&liff.isLoggedIn())liff.logout()}catch{}gate('login')},
+logoutAll:async()=>{try{await Cloud.call('logoutAll')}catch(e){return toast('登出失敗：'+e.message)}A.logout()}});
 const newSch=o=>open('sch',{type:'expense',amt:'',name:'',cat:'',freq:'once',end:'',remind:'',on:1,min:today(),...o,acc:o.acc||live().find(a=>a.kind!=='sec').id});
 const newAcc=()=>open('acc',{kind:'bank',name:'',cur:'TWD',open:'',openDate:today(),color:'#1f5fae',last4:'',close:5,dueDay:20,limit:'',payAcc:'',remind:'3,0'});
 
@@ -342,8 +367,16 @@ $('dlg').addEventListener('cancel',e=>{if(e.target===$('dlg')){e.preventDefault(
 $('dlg').addEventListener('submit',e=>{e.preventDefault();const k=top()?.k;if(!SAVE[k])return;try{err='';SAVE[k]()}catch(x){if(typeof x!=='string')throw x;err=x;$('er').innerHTML=`<p class="err">${esc(x)}</p>`}});
 $('dlg').addEventListener('input',e=>{const n=e.target.name;if(n){D()[n]=e.target.value;window.claude?.hot?.snapshot(()=>({ui}));live2()}});
 $('dlg').addEventListener('change',async e=>{const t=e.target;if(t.tagName==='SELECT'){render();return}const k=t.dataset.up;if(!k||!t.files[0])return;const d=D();try{const u=await shrink(t.files[0],k),i=uid();S.files[i]=u;if(k==='rec')d.files.push(i);else d.img=i;err=''}catch{err='無法讀取這張圖片，請改用 JPG 或 PNG'}render();if(err&&$('er'))$('sb').scrollTop=$('sb').scrollHeight});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S){const n=runSch();if(n){store.save();if(!ui.stack.length)render();toast(`已自動記入 ${n} 筆預計收支`)}}});
-const start=d=>{const q=new URLSearchParams(location.search).get('tab')||location.hash.slice(1);if(q==='plan'){ui.tab='due';ui.seg='plan'}else if(P[q])ui.tab=q;S=store.load();if(!S?.acc)seed();S.sch??=[];S.bud??={};const an=runSch();if(an)store.save();if(d?.ui)Object.assign(ui,d.ui);try{render()}catch{ui.stack=[];render()}if(an)toast(`已自動記入 ${an} 筆預計收支`);window.claude?.hot?.snapshot(()=>({ui}))};
-if(window.claude?.hot?.ready)window.claude.hot.ready(start);else start(window.claude?.hot?.data);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S){if(API&&Cloud.fail&&!Cloud.busy)Cloud.save();const n=runSch();if(n){store.save();if(!ui.stack.length)render();toast(`已自動記入 ${n} 筆預計收支`)}}});
+addEventListener('online',()=>{if(S&&API&&Cloud.fail&&!Cloud.busy)Cloud.save()});
+addEventListener('beforeunload',e=>{if(API&&(Cloud.busy||Cloud.fail))e.preventDefault()});
+const start=d=>{const q=new URLSearchParams(location.search).get('tab')||location.hash.slice(1);if(q==='plan'){ui.tab='due';ui.seg='plan'}else if(P[q])ui.tab=q;$('nav').hidden=false;if(!API)S=store.load();
+ let fresh=0;if(!S?.acc){seed();fresh=1;if(API){Object.assign(S,{acc:[],tx:[],plan:[],sch:[],bud:{},files:{}});delete S.users}}
+ S.sch??=[];S.bud??={};const an=runSch();if(an||fresh&&API)store.save();if(d?.ui)Object.assign(ui,d.ui);try{render()}catch{ui.stack=[];render()}if(an)toast(`已自動記入 ${an} 筆預計收支`);window.claude?.hot?.snapshot(()=>({ui}))};
+/* 雲端模式：有登入憑證就直接讀帳，不必載入 LINE 的程式；沒有才用 LINE 登入。?tab= 在 liff.init 之後才讀 */
+const boot=async()=>{if(!API)return start(window.claude?.hot?.data);gate('load');let name='';
+ if(!Cloud.has()){try{await initLiff()}catch{return gate('err','LINE 登入元件載入失敗，請確認網路後重試')}if(!liff.isLoggedIn())return gate('login');try{name=(await liff.getProfile()).displayName}catch{}}
+ try{const r=await Cloud.call('get',{name});Cloud.rev=r.rev;S=r.data;start()}catch(e){if(e.status===401)return liffOk?gate('login','登入已過期，請重新登入'):boot();gate('err',e.message)}};
+if(window.claude?.hot?.ready&&!API)window.claude.hot.ready(start);else boot();
 }
 </script></body></html>
